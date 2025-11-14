@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Simple Resume Parser</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 40px; background: #f5f5f5; }
+        .container { max-width: 1000px; margin: 0 auto; background: white; padding: 30px; border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); }
+        .upload-form { margin-bottom: 30px; padding: 20px; border: 2px dashed #ddd; border-radius: 8px; text-align: center; }
+        .result { margin-top: 20px; padding: 20px; background: #f8f9fa; border-radius: 8px; display: none; }
+        table { width: 100%; border-collapse: collapse; margin-top: 20px; }
+        th, td { border: 1px solid #ddd; padding: 12px; text-align: left; }
+        th { background-color: #007bff; color: white; }
+        tr:nth-child(even) { background-color: #f2f2f2; }
+        .search-box { margin: 20px 0; padding: 10px; width: 100%; border: 1px solid #ddd; border-radius: 4px; }
+        .btn { background: #007bff; color: white; padding: 10px 20px; border: none; border-radius: 4px; cursor: pointer; margin: 5px; }
+        .btn:hover { background: #0056b3; }
+        .skill-tag { background: #17a2b8; color: white; padding: 2px 8px; border-radius: 12px; font-size: 12px; margin: 2px; display: inline-block; }
+        .success { color: green; }
+        .error { color: red; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>📄 Automated Resume Parser</h1>
+        <p>Upload resumes in PDF or DOCX format to extract candidate information.</p>
+        
+        <div class="upload-form">
+            <h3>Upload Resume</h3>
+            <form id="uploadForm" enctype="multipart/form-data">
+                <input type="file" name="resume" accept=".pdf,.docx,.doc" required style="margin: 10px 0;">
+                <br>
+                <button type="submit" class="btn">Upload and Parse Resume</button>
+            </form>
+        </div>
+
+        <div id="result" class="result"></div>
+
+        <div>
+            <h3>🔍 Search Resumes</h3>
+            <input type="text" id="searchInput" class="search-box" placeholder="Search by skill, name, or education...">
+            <button onclick="searchResumes()" class="btn">Search</button>
+            <button onclick="loadResumes()" class="btn">Show All</button>
+            
+            <h3 style="margin-top: 30px;">📋 Parsed Resumes</h3>
+            <div id="resumesList"></div>
+        </div>
+    </div>
+
+    <script>
+        document.getElementById('uploadForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            
+            const formData = new FormData();
+            formData.append('resume', e.target.resume.files[0]);
+            
+            // Show loading state
+            const resultDiv = document.getElementById('result');
+            resultDiv.innerHTML = '<p>Processing resume... Please wait.</p>';
+            resultDiv.style.display = 'block';
+            
+            try {
+                const response = await fetch('/upload', {
+                    method: 'POST',
+                    body: formData
+                });
+                
+                const result = await response.json();
+                
+                if (response.ok) {
+                    resultDiv.innerHTML = `
+                        <h4 class="success">✅ ${result.message}</h4>
+                        <div style="background: white; padding: 15px; border-radius: 5px;">
+                            <strong>Name:</strong> ${result.data.name}<br>
+                            <strong>Email:</strong> ${result.data.email}<br>
+                            <strong>Phone:</strong> ${result.data.phone}<br>
+                            <strong>Skills:</strong> ${result.data.skills.map(skill => `<span class="skill-tag">${skill}</span>`).join('')}<br>
+                            <strong>Education:</strong> ${result.data.education.join(', ')}<br>
+                            <strong>Experience:</strong> ${result.data.experience}
+                        </div>
+                    `;
+                    resultDiv.style.display = 'block';
+                    loadResumes(); // Refresh the list
+                } else {
+                    resultDiv.innerHTML = `<p class="error">❌ Error: ${result.error}</p>`;
+                    resultDiv.style.display = 'block';
+                }
+            } catch (error) {
+                console.error('Error:', error);
+                resultDiv.innerHTML = `<p class="error">Network error occurred. Please check the console for details.</p>`;
+                resultDiv.style.display = 'block';
+            }
+        });
+
+        async function loadResumes() {
+            try {
+                const response = await fetch('/resumes');
+                const resumes = await response.json();
+                
+                const listDiv = document.getElementById('resumesList');
+                
+                if (!response.ok) {
+                    listDiv.innerHTML = `<p class="error">Error loading resumes: ${resumes.error}</p>`;
+                    return;
+                }
+                
+                if (resumes.length === 0) {
+                    listDiv.innerHTML = '<p>No resumes parsed yet. Upload a resume to get started!</p>';
+                    return;
+                }
+                
+                let html = '<table><tr><th>Name</th><th>Email</th><th>Skills</th><th>Education</th><th>Date</th></tr>';
+                
+                resumes.forEach(resume => {
+                    // Handle cases where arrays might be empty
+                    const skills = resume.skills && resume.skills.length > 0 
+                        ? resume.skills.map(skill => `<span class="skill-tag">${skill}</span>`).join('')
+                        : 'No skills found';
+                    
+                    const education = resume.education && resume.education.length > 0
+                        ? resume.education.slice(0, 2).join('<br>')
+                        : 'No education found';
+                    
+                    html += `
+                        <tr>
+                            <td><strong>${resume.name || 'Unknown'}</strong></td>
+                            <td>${resume.email || 'N/A'}</td>
+                            <td>${skills}</td>
+                            <td>${education}</td>
+                            <td>${new Date(resume.created_at).toLocaleDateString()}</td>
+                        </tr>
+                    `;
+                });
+                
+                html += '</table>';
+                listDiv.innerHTML = html;
+            } catch (error) {
+                console.error('Error loading resumes:', error);
+                document.getElementById('resumesList').innerHTML = `<p class="error">Error loading resumes. Check console.</p>`;
+            }
+        }
+
+        async function searchResumes() {
+            const query = document.getElementById('searchInput').value.trim();
+            if (!query) {
+                loadResumes();
+                return;
+            }
+            
+            try {
+                const response = await fetch(`/search?q=${encodeURIComponent(query)}`);
+                const resumes = await response.json();
+                
+                const listDiv = document.getElementById('resumesList');
+                
+                if (!response.ok) {
+                    listDiv.innerHTML = `<p class="error">Error searching resumes: ${resumes.error}</p>`;
+                    return;
+                }
+                
+                if (resumes.length === 0) {
+                    listDiv.innerHTML = `<p>No resumes found for "${query}"</p>`;
+                    return;
+                }
+                
+                let html = `<h4>Search results for "${query}":</h4><table><tr><th>Name</th><th>Email</th><th>Skills</th><th>Education</th><th>Date</th></tr>`;
+                
+                resumes.forEach(resume => {
+                    const skills = resume.skills && resume.skills.length > 0 
+                        ? resume.skills.map(skill => `<span class="skill-tag">${skill}</span>`).join('')
+                        : 'No skills found';
+                    
+                    const education = resume.education && resume.education.length > 0
+                        ? resume.education.slice(0, 2).join('<br>')
+                        : 'No education found';
+                    
+                    html += `
+                        <tr>
+                            <td><strong>${resume.name || 'Unknown'}</strong></td>
+                            <td>${resume.email || 'N/A'}</td>
+                            <td>${skills}</td>
+                            <td>${education}</td>
+                            <td>${new Date(resume.created_at).toLocaleDateString()}</td>
+                        </tr>
+                    `;
+                });
+                
+                html += '</table>';
+                listDiv.innerHTML = html;
+            } catch (error) {
+                console.error('Error searching resumes:', error);
+                document.getElementById('resumesList').innerHTML = `<p class="error">Error searching resumes. Check console.</p>`;
+            }
+        }
+
+        // Load resumes when page loads
+        loadResumes();
+
+        // Enable Enter key for search
+        document.getElementById('searchInput').addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') {
+                searchResumes();
+            }
+        });
+    </script>
+</body>
+</html>
